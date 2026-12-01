@@ -10,8 +10,10 @@
  * 그래야 잘못된 설정으로 예외가 났을 때 절반만 등록된 전역 상태가 남지 않는다.
  */
 import {
+  ContextManager,
   DiagConsoleLogger,
   DiagLogLevel,
+  TextMapPropagator,
   diag,
   metrics,
 } from '@opentelemetry/api';
@@ -81,6 +83,9 @@ export type ResourceAttributeValue = string | number | boolean;
  * @property sampler 명시적 sampler. OTEL_TRACES_SAMPLER 보다 우선한다
  * @property prodSampleRate @deprecated OTEL_TRACES_SAMPLER_ARG 또는 `sampler` 를 쓴다. 설정된 경우에만 비율 sampler 를 적용한다
  * @property extraInstrumentations HttpInstrumentation 외에 추가로 등록할 계측
+ * @property spanProcessors 추가로 등록할 span processor. query 값을 가리는 processor 다음, OTLP exporter 앞에 놓인다
+ * @property propagator 전역으로 등록할 propagator. 생략하면 W3C Trace Context 와 Baggage 를 쓴다
+ * @property contextManager 전역으로 등록할 context manager. 생략하면 AsyncLocalStorage 기반 구현을 쓴다
  * @property httpQueryRedaction span 에 실리는 URL query 값을 가리는 방식 (어떤 계측이 만든 span 이든 적용). 기본은 나가는 요청 `all`(전부) · 들어오는 요청 `sensitive`(민감 키만)
  * @property resourceAttributes 모든 signal 에 공통 부착할 리소스 속성. OTEL_RESOURCE_ATTRIBUTES 환경변수가 최종 우선권을 가진다
  * @property enableTraces false 로 두면 endpoint 가 있어도 트레이스를 끈다 (기본 true)
@@ -95,6 +100,15 @@ export interface IInitObservabilityOptions {
   /** @deprecated OTEL_TRACES_SAMPLER_ARG 또는 sampler를 사용한다. */
   prodSampleRate?: number;
   extraInstrumentations?: Instrumentation[];
+  /**
+   * 같은 TracerProvider 에 함께 등록할 span processor.
+   * Sentry 처럼 자체 processor 로 span 을 받아 가는 SDK 와 provider 하나를 공유할 때 쓴다.
+   */
+  spanProcessors?: SpanProcessor[];
+  /** 전역 propagator. traces 가 활성화될 때만 등록된다. */
+  propagator?: TextMapPropagator;
+  /** 전역 context manager. traces 가 활성화될 때만 등록된다. */
+  contextManager?: ContextManager;
   httpQueryRedaction?: IHttpQueryRedactionOptions;
   resourceAttributes?: Record<string, ResourceAttributeValue>;
   enableTraces?: boolean;
@@ -451,14 +465,20 @@ function registerProviders(
     const tracerProvider = new NodeTracerProvider({
       resource,
       sampler: settings.sampler,
-      // 가리는 processor 를 먼저 둔다. 어떤 계측이 만든 span 이든 시작할 때 URL query 값이 가려진다
+      // 가리는 processor 를 먼저 둔다. 어떤 계측이 만든 span 이든 시작할 때 URL query 값이 가려지고,
+      // 옵션으로 받은 processor 도 가려진 값을 본다
       spanProcessors: [
         ...(settings.queryRedaction ? [settings.queryRedaction as SpanProcessor] : []),
+        ...(options.spanProcessors ?? []),
         new BatchSpanProcessor(new OTLPTraceExporter()),
       ],
       ...(meterProvider ? { meterProvider } : {}),
     });
-    tracerProvider.register();
+    // 값이 undefined 인 키를 넘기면 SDK 가 기본 구현을 쓴다 (null 은 등록 자체를 건너뛴다)
+    tracerProvider.register({
+      propagator: options.propagator,
+      contextManager: options.contextManager,
+    });
     disableInstrumentations = registerInstrumentations({
       instrumentations: [new HttpInstrumentation(), ...(options.extraInstrumentations ?? [])],
     });

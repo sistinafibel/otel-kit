@@ -5,6 +5,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- `initObservability`의 `spanProcessors`, `propagator`, `contextManager` 옵션: 다른 SDK의 구성 요소를 otel-kit의 `TracerProvider`에 함께 등록할 수 있습니다. Sentry처럼 OpenTelemetry로 트레이스를 수집하는 SDK와 함께 초기화하면 전역 등록이 충돌해 한쪽 트레이스가 전달되지 않던 문제를 이 옵션으로 해결할 수 있습니다. 사용 방법은 README의 "Sentry와 함께 쓰기"에 있습니다.
+
 ### Changed
 
 - OpenTelemetry SDK를 2.x 계열의 최신 패치 버전으로 올렸습니다. 안정 패키지는 2.12.1, 실험 패키지는 0.223.2, `@opentelemetry/semantic-conventions`는 1.45.0, `@opentelemetry/winston-transport`는 0.34.0입니다. 필요한 `@opentelemetry/api` 버전(1.9.x)과 공개 API는 바뀌지 않습니다.

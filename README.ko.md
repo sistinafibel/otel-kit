@@ -190,6 +190,9 @@ initObservability({
   resourceAttributes?: Record<string, string | number | boolean>;
   sampler?: Sampler;                    // OTEL_TRACES_SAMPLER보다 우선합니다
   extraInstrumentations?: Instrumentation[]; // 예: @opentelemetry/instrumentation-pg
+  spanProcessors?: SpanProcessor[];     // 같은 provider에 추가로 등록할 processor. "Sentry와 함께 쓰기" 참고
+  propagator?: TextMapPropagator;       // 생략하면 W3C Trace Context와 Baggage를 사용합니다
+  contextManager?: ContextManager;      // 생략하면 AsyncLocalStorage 기반 구현을 사용합니다
   httpQueryRedaction?: { outgoing?, incoming?, extraSensitiveKeys?, allowedKeys? }; // "HTTP 스팬의 쿼리 문자열" 참고
   enableTraces?: boolean; enableLogs?: boolean; enableMetrics?: boolean;
   metricExportIntervalMs?: number; metricExportTimeoutMs?: number;
@@ -341,6 +344,57 @@ export class AppModule {}
 `OtelErrorInterceptor`는 처리되지 않은 예외를 요청 스팬에 기록합니다. 400번대 `HttpException`은 대부분 클라이언트 측의 문제이므로 기본적으로 제외하며, 위 예시의 `recordHttp4xx: false`는 그 기본값을 그대로 명시한 것입니다. 4xx도 오류로 집계하고 싶다면 `true`로 변경하세요.
 
 `RealIpMiddleware`와 `REAL_IP_OPTIONS`는 `createRealIpMiddleware`를 `MiddlewareConsumer`에서 사용할 수 있도록 감싼 구현입니다. 종료할 때 데이터를 내보내는 처리는 `app.enableShutdownHooks()`와 `OnApplicationShutdown`에 맞추어 구현하면 됩니다.
+
+### Sentry와 함께 쓰기
+
+Sentry SDK도 OpenTelemetry로 트레이스를 수집하기 때문에, 아무 설정 없이 둘을 함께 초기화하면 전역 `TracerProvider`를 먼저 등록한 쪽만 동작하고 나중에 초기화한 쪽은 `Attempted duplicate registration of API` 오류를 남깁니다. `Sentry.init`에 `skipOpenTelemetrySetup: true`를 전달하고 Sentry의 구성 요소를 otel-kit의 provider에 등록하면, 같은 스팬이 Sentry와 OTLP 백엔드 양쪽으로 전달됩니다.
+
+```ts
+// instrument.ts: 다른 모듈보다 먼저 로드합니다
+import * as Sentry from '@sentry/nestjs'; // 또는 @sentry/node
+import { SentryPropagator, SentrySampler, SentrySpanProcessor } from '@sentry/opentelemetry';
+import { initObservability, isOtelExportEnabled } from '@cloudjun/otel-kit';
+
+// 트레이스를 OTLP로 보내지 않는 환경에서는 Sentry가 자체 설정을 그대로 사용합니다
+const shareProvider = isOtelExportEnabled('traces');
+
+const client = Sentry.init({
+  dsn: process.env.SENTRY_DSN,
+  tracesSampleRate: 0.1,
+  skipOpenTelemetrySetup: shareProvider,
+  // HTTP 스팬은 otel-kit의 HttpInstrumentation이 만들므로 Sentry의 HTTP 스팬은 끕니다
+  integrations: shareProvider ? [Sentry.httpIntegration({ spans: false })] : [],
+});
+
+initObservability({
+  defaultServiceName: 'my-api',
+  ...(client && shareProvider
+    ? {
+        sampler: new SentrySampler(client),
+        spanProcessors: [new SentrySpanProcessor()],
+        propagator: new SentryPropagator(),
+        contextManager: new Sentry.SentryContextManager(),
+      }
+    : {}),
+});
+
+if (shareProvider) {
+  Sentry.validateOpenTelemetrySetup(); // 빠진 구성 요소가 있으면 `debug: true`일 때 로그로 알려 줍니다
+}
+```
+
+| 옵션 | 전달하는 값 | 빠뜨리면 |
+| --- | --- | --- |
+| `sampler` | `SentrySampler` | 샘플링 결정이 Sentry의 `tracesSampleRate`와 달라집니다. 전달하면 `OTEL_TRACES_SAMPLER`는 적용되지 않습니다 |
+| `spanProcessors` | `SentrySpanProcessor` | Sentry에 트랜잭션이 전달되지 않습니다 |
+| `propagator` | `SentryPropagator` | 나가는 요청에 `sentry-trace`와 `baggage` 헤더가 실리지 않습니다 |
+| `contextManager` | `SentryContextManager` | 요청별 scope가 분리되지 않아, 한 요청에서 설정한 태그와 사용자 정보가 다른 요청의 이벤트에 섞입니다 |
+
+- `spanProcessors`에 전달한 processor는 쿼리 값을 가리는 processor 다음에 실행되므로, Sentry로 전달되는 스팬에도 [가려진 쿼리 문자열](#http-스팬의-쿼리-문자열)이 실립니다.
+- Sentry 10에서 `httpIntegration({ spans: false })`를 빠뜨리면 요청 하나에 서버 스팬과 트랜잭션이 두 개씩 생깁니다.
+- `@sentry/opentelemetry`는 Sentry SDK와 같은 버전으로 설치하세요. 버전이 다르면 Sentry가 구성 요소를 인식하지 못합니다.
+- Sentry 9.47.2와 10.78.0에서 확인했습니다. OpenTelemetry SDK 1.x만 지원하는 Sentry 버전(9.14 이하)은 타입이 맞지 않아 `spanProcessors`에 전달할 수 없습니다.
+- Sentry 10은 `@opentelemetry/api` 1.9.1 이상을 요구합니다. 1.9.0으로 고정해 두었다면 1.9.1로 올리세요.
 
 ## API 한눈에 보기
 

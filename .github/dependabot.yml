@@ -9,7 +9,15 @@ updates:
         patterns: ["@opentelemetry/*"]
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # engines 의 최소 버전(Node.js 22)에 맞춘다. 더 높은 메이저의 타입을 쓰면 22 에 없는 API 를 호출해도 타입 검사를 통과한다
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # init 과 analyze 의 버전이 다르면 CodeQL 분석이 실패하므로 한 PR 로 함께 올린다
+      codeql-action:
+        patterns: ["github/codeql-action*"]

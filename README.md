@@ -190,6 +190,9 @@ initObservability({
   resourceAttributes?: Record<string, string | number | boolean>;
   sampler?: Sampler;                    // takes precedence over OTEL_TRACES_SAMPLER
   extraInstrumentations?: Instrumentation[]; // e.g. @opentelemetry/instrumentation-pg
+  spanProcessors?: SpanProcessor[];     // extra processors on the same provider; see "Using it with Sentry"
+  propagator?: TextMapPropagator;       // defaults to W3C Trace Context + Baggage
+  contextManager?: ContextManager;      // defaults to the AsyncLocalStorage implementation
   httpQueryRedaction?: { outgoing?, incoming?, extraSensitiveKeys?, allowedKeys? }; // see "Query strings in HTTP spans"
   enableTraces?: boolean; enableLogs?: boolean; enableMetrics?: boolean;
   metricExportIntervalMs?: number; metricExportTimeoutMs?: number;
@@ -341,6 +344,57 @@ export class AppModule {}
 `OtelErrorInterceptor` records unhandled exceptions on the request span. 4xx `HttpException`s are usually the client's doing, so they are skipped by default — the `recordHttp4xx: false` above just spells that default out. Flip it to `true` if you want 4xx counted as errors.
 
 `RealIpMiddleware` and `REAL_IP_OPTIONS` wrap `createRealIpMiddleware` so it can be registered through `MiddlewareConsumer`. Flushing on shutdown fits naturally into `OnApplicationShutdown` together with `app.enableShutdownHooks()`.
+
+### Using it with Sentry
+
+The Sentry SDK collects traces through OpenTelemetry too. Initialize both with no extra setup and only the one that registers the global `TracerProvider` first works; the other logs `Attempted duplicate registration of API`. Pass `skipOpenTelemetrySetup: true` to `Sentry.init` and register Sentry's components on otel-kit's provider, and the same spans reach both Sentry and your OTLP backend.
+
+```ts
+// instrument.ts: load this before any other module
+import * as Sentry from '@sentry/nestjs'; // or @sentry/node
+import { SentryPropagator, SentrySampler, SentrySpanProcessor } from '@sentry/opentelemetry';
+import { initObservability, isOtelExportEnabled } from '@cloudjun/otel-kit';
+
+// Where traces are not exported over OTLP, Sentry keeps its own setup
+const shareProvider = isOtelExportEnabled('traces');
+
+const client = Sentry.init({
+  dsn: process.env.SENTRY_DSN,
+  tracesSampleRate: 0.1,
+  skipOpenTelemetrySetup: shareProvider,
+  // otel-kit's HttpInstrumentation creates the HTTP spans, so turn Sentry's off
+  integrations: shareProvider ? [Sentry.httpIntegration({ spans: false })] : [],
+});
+
+initObservability({
+  defaultServiceName: 'my-api',
+  ...(client && shareProvider
+    ? {
+        sampler: new SentrySampler(client),
+        spanProcessors: [new SentrySpanProcessor()],
+        propagator: new SentryPropagator(),
+        contextManager: new Sentry.SentryContextManager(),
+      }
+    : {}),
+});
+
+if (shareProvider) {
+  Sentry.validateOpenTelemetrySetup(); // with `debug: true`, logs any component that is missing
+}
+```
+
+| Option | Value | Without it |
+| --- | --- | --- |
+| `sampler` | `SentrySampler` | Sampling decisions drift from Sentry's `tracesSampleRate`. When set, `OTEL_TRACES_SAMPLER` is not applied |
+| `spanProcessors` | `SentrySpanProcessor` | No transactions reach Sentry |
+| `propagator` | `SentryPropagator` | Outgoing requests carry no `sentry-trace` or `baggage` headers |
+| `contextManager` | `SentryContextManager` | Scopes are not isolated per request, so tags and user data set in one request leak into events from another |
+
+- Processors passed in `spanProcessors` run after the query redaction processor, so spans sent to Sentry carry [redacted query strings](#query-strings-in-http-spans) as well.
+- On Sentry 10, leaving out `httpIntegration({ spans: false })` produces two server spans and two transactions per request.
+- Install `@sentry/opentelemetry` at the same version as the Sentry SDK. With different versions, Sentry does not recognize the components.
+- Verified with Sentry 9.47.2 and 10.78.0. Sentry versions that only support OpenTelemetry SDK 1.x (9.14 and below) have incompatible types and cannot be passed to `spanProcessors`.
+- Sentry 10 requires `@opentelemetry/api` 1.9.1 or later. If you pinned 1.9.0, bump it to 1.9.1.
 
 ## API overview
 

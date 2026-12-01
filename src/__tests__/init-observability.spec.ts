@@ -2,6 +2,9 @@
  * initObservability 는 모듈 스코프 싱글톤이므로 케이스마다 jest.isolateModules 로 새 모듈 인스턴스를 만든다.
  * 엔드포인트는 연결되지 않는 주소를 쓴다. exporter 는 flush/shutdown 시에만 전송을 시도하며 실패해도 예외를 던지지 않는다.
  */
+import { createServer, Server } from 'node:http';
+import { AddressInfo } from 'node:net';
+
 type InitModule = typeof import('../init-observability');
 type TransportModule = typeof import('../winston/otel-log-transport');
 
@@ -203,6 +206,167 @@ describe('initObservability — 설정 오류 시 전역 상태 보호', () => {
     const handle = mod.initObservability({ enableLogs: false, enableTraces: false });
     expect(handle.signals).toEqual({ traces: false, logs: false, metrics: true });
     expect(transport.createOtelLogTransport()).toBeNull();
+    await expect(handle.shutdown()).resolves.toBeUndefined();
+  });
+});
+
+describe('initObservability — 다른 SDK 와 TracerProvider 공유', () => {
+  type Api = typeof import('@opentelemetry/api');
+
+  /** 전역 등록 상태를 비운 새 모듈 인스턴스를 만든다 */
+  const loadWithApi = (): { mod: InitModule; api: Api } => {
+    let mod!: InitModule;
+    let api!: Api;
+    jest.isolateModules(() => {
+      api = require('@opentelemetry/api');
+      mod = require('../init-observability');
+    });
+    api.trace.disable();
+    api.context.disable();
+    api.propagation.disable();
+    return { mod, api };
+  };
+
+  /** 호출만 기록하는 processor · propagator · context manager */
+  const createFakes = (api: Api) => {
+    const seenAtStart: unknown[] = [];
+    const processor = {
+      onStart: jest.fn((span: { attributes: Record<string, unknown> }) => {
+        seenAtStart.push(span.attributes['url.full']);
+      }),
+      onEnd: jest.fn(),
+      forceFlush: jest.fn(async () => undefined),
+      shutdown: jest.fn(async () => undefined),
+    };
+    const propagator = {
+      inject: jest.fn(),
+      extract: jest.fn((ctx: import('@opentelemetry/api').Context) => ctx),
+      fields: () => [],
+    };
+    const contextManager = {
+      active: () => api.ROOT_CONTEXT,
+      with: jest.fn((_ctx: unknown, fn: (...args: unknown[]) => unknown) => fn()),
+      bind: <T>(_ctx: unknown, target: T): T => target,
+      enable: jest.fn(function (this: unknown) {
+        return this;
+      }),
+      disable: jest.fn(function (this: unknown) {
+        return this;
+      }),
+    };
+    return { processor, propagator, contextManager, seenAtStart };
+  };
+
+  // 이 묶음은 실제 span 을 만들므로, shutdown 이 재시도 없이 끝나도록 응답하는 수집기 대역을 띄운다
+  let collector: Server;
+
+  beforeAll(async () => {
+    collector = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/x-protobuf');
+        res.end();
+      });
+    });
+    await new Promise<void>(resolve => collector.listen(0, '127.0.0.1', resolve));
+  });
+
+  afterAll(async () => {
+    collector.closeAllConnections();
+    await new Promise<void>((resolve, reject) => {
+      collector.close(error => (error ? reject(error) : resolve()));
+    });
+  });
+
+  beforeEach(() => {
+    const port = (collector.address() as AddressInfo).port;
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${port}`;
+    process.env.OTEL_METRICS_EXPORTER = 'none';
+    process.env.OTEL_LOGS_EXPORTER = 'none';
+  });
+
+  it('옵션으로 받은 span processor 가 query 값이 가려진 span 을 받는다', async () => {
+    const { mod, api } = loadWithApi();
+    const { processor, seenAtStart } = createFakes(api);
+    const handle = mod.initObservability({
+      spanProcessors: [processor as unknown as import('@opentelemetry/sdk-trace-base').SpanProcessor],
+    });
+
+    api.trace
+      .getTracer('share')
+      .startSpan('GET', {
+        kind: api.SpanKind.CLIENT,
+        attributes: { 'url.full': 'https://api.test/pay?token=abc' },
+      })
+      .end();
+
+    expect(processor.onStart).toHaveBeenCalledTimes(1);
+    expect(processor.onEnd).toHaveBeenCalledTimes(1);
+    expect(seenAtStart).toEqual(['https://api.test/pay?token=REDACTED']);
+
+    await expect(handle.shutdown()).resolves.toBeUndefined();
+    expect(processor.shutdown).toHaveBeenCalledTimes(1);
+    api.trace.disable();
+    api.context.disable();
+    api.propagation.disable();
+  });
+
+  it('옵션으로 받은 propagator 와 context manager 를 전역에 등록한다', async () => {
+    const { mod, api } = loadWithApi();
+    const { propagator, contextManager } = createFakes(api);
+    const handle = mod.initObservability({
+      propagator,
+      contextManager: contextManager as unknown as import('@opentelemetry/api').ContextManager,
+    });
+
+    expect(contextManager.enable).toHaveBeenCalledTimes(1);
+    api.context.with(api.ROOT_CONTEXT, () => undefined);
+    expect(contextManager.with).toHaveBeenCalledTimes(1);
+    api.propagation.inject(api.ROOT_CONTEXT, {});
+    expect(propagator.inject).toHaveBeenCalledTimes(1);
+
+    await expect(handle.shutdown()).resolves.toBeUndefined();
+    api.trace.disable();
+    api.context.disable();
+    api.propagation.disable();
+  });
+
+  it('옵션을 생략하면 SDK 기본 propagator 와 context manager 를 등록한다', async () => {
+    const { mod, api } = loadWithApi();
+    const handle = mod.initObservability();
+
+    const carrier: Record<string, string> = {};
+    const span = api.trace.getTracer('share').startSpan('default');
+    api.propagation.inject(api.trace.setSpan(api.ROOT_CONTEXT, span), carrier);
+    span.end();
+    expect(carrier.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(api.context.with(api.ROOT_CONTEXT.setValue(Symbol.for('k'), 1), () => api.context.active()))
+      .not.toBe(api.ROOT_CONTEXT);
+
+    await expect(handle.shutdown()).resolves.toBeUndefined();
+    api.trace.disable();
+    api.context.disable();
+    api.propagation.disable();
+  });
+
+  it('traces 가 꺼져 있으면 propagator 와 context manager 를 등록하지 않는다', async () => {
+    process.env.OTEL_METRICS_EXPORTER = 'otlp';
+    const { mod, api } = loadWithApi();
+    const { processor, propagator, contextManager } = createFakes(api);
+    const handle = mod.initObservability({
+      enableTraces: false,
+      spanProcessors: [processor as unknown as import('@opentelemetry/sdk-trace-base').SpanProcessor],
+      propagator,
+      contextManager: contextManager as unknown as import('@opentelemetry/api').ContextManager,
+    });
+
+    expect(handle.signals).toEqual({ traces: false, logs: false, metrics: true });
+    api.trace.getTracer('share').startSpan('ignored').end();
+    api.propagation.inject(api.ROOT_CONTEXT, {});
+    expect(contextManager.enable).not.toHaveBeenCalled();
+    expect(propagator.inject).not.toHaveBeenCalled();
+    expect(processor.onStart).not.toHaveBeenCalled();
+
     await expect(handle.shutdown()).resolves.toBeUndefined();
   });
 });

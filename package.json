@@ -1,6 +1,6 @@
 {
   "name": "@cloudjun/otel-kit",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Zero-config OpenTelemetry bootstrap for Node.js services: traces, logs (winston), metrics over OTLP/HTTP. Works with SigNoz, Grafana, or any OTLP backend. Optional NestJS middlewares.",
   "keywords": [
     "opentelemetry",
@@ -51,7 +51,7 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15.0"
   },
   "packageManager": "npm@11.9.0",
   "scripts": {
@@ -77,23 +77,24 @@
     "access": "public"
   },
   "dependencies": {
-    "@opentelemetry/api-logs": "0.223.2",
-    "@opentelemetry/exporter-logs-otlp-http": "0.223.2",
-    "@opentelemetry/exporter-metrics-otlp-http": "0.223.2",
-    "@opentelemetry/exporter-trace-otlp-http": "0.223.2",
-    "@opentelemetry/instrumentation": "0.223.2",
-    "@opentelemetry/instrumentation-http": "0.223.2",
-    "@opentelemetry/resources": "2.12.1",
-    "@opentelemetry/sdk-logs": "0.223.2",
-    "@opentelemetry/sdk-metrics": "2.12.1",
-    "@opentelemetry/sdk-trace-base": "2.12.1",
-    "@opentelemetry/sdk-trace-node": "2.12.1",
+    "@opentelemetry/context-async-hooks": "3.1.1",
+    "@opentelemetry/core": "3.1.1",
+    "@opentelemetry/exporter-logs-otlp-http": "0.301.2",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.301.2",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/instrumentation": "0.301.2",
+    "@opentelemetry/instrumentation-express": "0.73.0",
+    "@opentelemetry/instrumentation-http": "0.301.2",
+    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-logs": "3.1.1",
+    "@opentelemetry/sdk-metrics": "3.1.1",
+    "@opentelemetry/sdk-trace": "3.1.1",
     "@opentelemetry/semantic-conventions": "1.45.0",
-    "@opentelemetry/winston-transport": "0.34.0"
+    "@opentelemetry/winston-transport": "0.35.0"
   },
   "peerDependencies": {
     "@nestjs/common": ">=10 <13",
-    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/api": "^1.10.0",
     "rxjs": ">=7.1 <8",
     "winston": ">=3 <4"
   },
@@ -110,7 +111,7 @@
   },
   "devDependencies": {
     "@nestjs/common": "^11.0.0",
-    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/api": "1.10.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.0.0",
     "jest": "^30.5.2",

@@ -1,6 +1,6 @@
 import { context, propagation, SpanStatusCode, trace } from '@opentelemetry/api';
-import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { registerProvider } from './support/register-provider';
 import { captureError, recordErrorOnSpan } from '../error-telemetry';
 import { runWithSpan } from '../tracing';
 
@@ -13,10 +13,10 @@ afterEach(() => {
 describe('error telemetry', () => {
   it('활성 span에 exception, status, error.type을 기록한다', async () => {
     const exporter = new InMemorySpanExporter();
-    const provider = new NodeTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
     });
-    provider.register();
+    registerProvider(provider);
 
     provider.getTracer('test').startActiveSpan('operation', span => {
       expect(recordErrorOnSpan(new TypeError('boom'), { errorType: 'CHZZK_API_FAILED' })).toBe(true);
@@ -41,10 +41,10 @@ describe('error telemetry', () => {
 
   it('runWithSpan은 작업 오류를 기록한 뒤 같은 오류를 다시 던진다', async () => {
     const exporter = new InMemorySpanExporter();
-    const provider = new NodeTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
     });
-    provider.register();
+    registerProvider(provider);
     const error = new Error('poll failed');
 
     await expect(

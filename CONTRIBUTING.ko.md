@@ -12,7 +12,7 @@
 
 ## 개발 환경
 
-요구 사항: Node.js 22+, npm 11+ (`.nvmrc` 포함).
+요구 사항: Node.js 22.15+, npm 11+ (`.nvmrc` 포함).
 
 ```bash
 git clone https://github.com/sistinafibel/otel-kit.git
@@ -40,7 +40,7 @@ src/
 ├── index.ts                 # 공개 진입점 (프레임워크 무관)
 ├── nest.ts                  # NestJS 전용 진입점 (@cloudjun/otel-kit/nest)
 ├── register.ts              # 사전 로드 진입점 (--require ...otel-kit/register)
-├── init-observability.ts    # SDK 부트스트랩: provider, exporter, sampler, resource
+├── init-observability.ts    # SDK 부트스트랩: provider, exporter, sampler, resource, 기본 계측(HTTP · Express 라우트)
 ├── tracing.ts               # runWithSpan 도우미
 ├── error-record.ts          # 안전하고 크기가 제한된 오류 -> 로그 레코드 직렬화
 ├── error-telemetry.ts       # captureError / recordErrorOnSpan

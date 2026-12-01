@@ -12,7 +12,7 @@ Thanks for taking the time to contribute! This guide covers everything you need 
 
 ## Development setup
 
-Requirements: Node.js 22+ and npm 11+ (an `.nvmrc` is included).
+Requirements: Node.js 22.15+ and npm 11+ (an `.nvmrc` is included).
 
 ```bash
 git clone https://github.com/sistinafibel/otel-kit.git
@@ -40,7 +40,7 @@ src/
 ├── index.ts                 # Public, framework-agnostic entry point
 ├── nest.ts                  # NestJS-only entry point (@cloudjun/otel-kit/nest)
 ├── register.ts              # Preload entry point (--require ...otel-kit/register)
-├── init-observability.ts    # SDK bootstrap: providers, exporters, samplers, resource
+├── init-observability.ts    # SDK bootstrap: providers, exporters, samplers, resource, default instrumentations (HTTP, Express routes)
 ├── tracing.ts               # runWithSpan helper
 ├── error-record.ts          # Safe, bounded error -> log record serialization
 ├── error-telemetry.ts       # captureError / recordErrorOnSpan

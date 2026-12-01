@@ -1,5 +1,5 @@
-import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { registerProvider } from './support/register-provider';
 import { createRealIpMiddleware, extractIPv4, getClientIp, IRealIpRequest } from '../http/client-ip';
 
 const req = (
@@ -79,10 +79,10 @@ describe('createRealIpMiddleware', () => {
 
   it('활성 스팬에 client.address / user_agent.original 을 기록한다', async () => {
     const exporter = new InMemorySpanExporter();
-    const provider = new NodeTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
     });
-    provider.register();
+    registerProvider(provider);
 
     provider.getTracer('t').startActiveSpan('http', span => {
       createRealIpMiddleware({ trustedProxyCount: 1, recordSpanAttributes: true })(

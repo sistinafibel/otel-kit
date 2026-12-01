@@ -227,7 +227,7 @@ export function createQueryRedactionSpanProcessor(
   };
 }
 
-/** SDK 의 `SpanProcessor` 와 같은 모양. sdk-trace-base 타입을 이 파일까지 끌어오지 않으려고 따로 적는다 */
+/** SDK 의 `SpanProcessor` 와 같은 모양. sdk-trace 타입을 이 파일까지 끌어오지 않으려고 따로 적는다 */
 export interface IQueryRedactionSpanProcessor {
   onStart(span: Span): void;
   onEnd(): void;

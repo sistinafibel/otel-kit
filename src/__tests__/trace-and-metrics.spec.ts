@@ -1,4 +1,5 @@
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { TracerProvider } from '@opentelemetry/sdk-trace';
+import { registerProvider } from './support/register-provider';
 import { getActiveSpanId, getActiveTraceId } from '../trace-context';
 import { getMeter } from '../metrics';
 
@@ -9,8 +10,8 @@ describe('trace-context', () => {
   });
 
   it('활성 스팬 안에서는 traceId/spanId 를 반환한다', () => {
-    const provider = new NodeTracerProvider();
-    provider.register();
+    const provider = new TracerProvider();
+    registerProvider(provider);
     try {
       provider.getTracer('test').startActiveSpan('op', span => {
         expect(getActiveTraceId()).toMatch(/^[0-9a-f]{32}$/);

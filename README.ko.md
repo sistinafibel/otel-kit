@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@cloudjun/otel-kit"><img alt="npm version" src="https://img.shields.io/npm/v/%40cloudjun%2Fotel-kit?logo=npm&color=cb3837"></a>
   <a href="https://github.com/sistinafibel/otel-kit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sistinafibel/otel-kit/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Node.js" src="https://img.shields.io/badge/node-%3E%3D22-3c873a?logo=node.js&logoColor=white">
+  <img alt="Node.js" src="https://img.shields.io/badge/node-%3E%3D22.15-3c873a?logo=node.js&logoColor=white">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
 
@@ -70,7 +70,8 @@ OpenTelemetry SDK를 직접 연결하려면 준비할 작업이 많습니다. �
 
 | | |
 | --- | --- |
-| Node.js | 22 이상 |
+| Node.js | 22.15 이상 |
+| `@opentelemetry/api` | 1.10 이상 (OpenTelemetry SDK 3.x가 요구합니다) |
 | 백엔드 | OTLP/HTTP protobuf를 수신하는 모든 백엔드 (SigNoz, OTel Collector, Grafana 등) |
 | 선택 사항 | 로그 전송에는 `winston` 3.x가 필요하고, NestJS 헬퍼에는 `@nestjs/common` 10~12와 `rxjs` 7.x가 필요합니다 |
 
@@ -190,7 +191,7 @@ initObservability({
   resourceAttributes?: Record<string, string | number | boolean>;
   sampler?: Sampler;                    // OTEL_TRACES_SAMPLER보다 우선합니다
   extraInstrumentations?: Instrumentation[]; // 예: @opentelemetry/instrumentation-pg
-  spanProcessors?: SpanProcessor[];     // 같은 provider에 추가로 등록할 processor. "Sentry와 함께 쓰기" 참고
+  spanProcessors?: SpanProcessor[];     // 같은 provider에 추가로 등록할 processor. 쿼리 값을 가리는 processor 다음에 실행됩니다
   propagator?: TextMapPropagator;       // 생략하면 W3C Trace Context와 Baggage를 사용합니다
   contextManager?: ContextManager;      // 생략하면 AsyncLocalStorage 기반 구현을 사용합니다
   httpQueryRedaction?: { outgoing?, incoming?, extraSensitiveKeys?, allowedKeys? }; // "HTTP 스팬의 쿼리 문자열" 참고
@@ -347,54 +348,24 @@ export class AppModule {}
 
 ### Sentry와 함께 쓰기
 
-Sentry SDK도 OpenTelemetry로 트레이스를 수집하기 때문에, 아무 설정 없이 둘을 함께 초기화하면 전역 `TracerProvider`를 먼저 등록한 쪽만 동작하고 나중에 초기화한 쪽은 `Attempted duplicate registration of API` 오류를 남깁니다. `Sentry.init`에 `skipOpenTelemetrySetup: true`를 전달하고 Sentry의 구성 요소를 otel-kit의 provider에 등록하면, 같은 스팬이 Sentry와 OTLP 백엔드 양쪽으로 전달됩니다.
+Sentry 11 이상과 함께 쓸 때에는 별도 설정이 필요하지 않습니다. Sentry 11은 기본으로 OpenTelemetry `TracerProvider`를 등록하지 않으므로, 두 SDK를 각각 초기화하면 서로 독립적으로 동작합니다.
 
 ```ts
 // instrument.ts: 다른 모듈보다 먼저 로드합니다
+import { initObservability } from '@cloudjun/otel-kit';
 import * as Sentry from '@sentry/nestjs'; // 또는 @sentry/node
-import { SentryPropagator, SentrySampler, SentrySpanProcessor } from '@sentry/opentelemetry';
-import { initObservability, isOtelExportEnabled } from '@cloudjun/otel-kit';
 
-// 트레이스를 OTLP로 보내지 않는 환경에서는 Sentry가 자체 설정을 그대로 사용합니다
-const shareProvider = isOtelExportEnabled('traces');
+export const observability = initObservability({ defaultServiceName: 'my-api' });
 
-const client = Sentry.init({
-  dsn: process.env.SENTRY_DSN,
-  tracesSampleRate: 0.1,
-  skipOpenTelemetrySetup: shareProvider,
-  // HTTP 스팬은 otel-kit의 HttpInstrumentation이 만들므로 Sentry의 HTTP 스팬은 끕니다
-  integrations: shareProvider ? [Sentry.httpIntegration({ spans: false })] : [],
-});
-
-initObservability({
-  defaultServiceName: 'my-api',
-  ...(client && shareProvider
-    ? {
-        sampler: new SentrySampler(client),
-        spanProcessors: [new SentrySpanProcessor()],
-        propagator: new SentryPropagator(),
-        contextManager: new Sentry.SentryContextManager(),
-      }
-    : {}),
-});
-
-if (shareProvider) {
-  Sentry.validateOpenTelemetrySetup(); // 빠진 구성 요소가 있으면 `debug: true`일 때 로그로 알려 줍니다
-}
+Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 0.1 });
 ```
 
-| 옵션 | 전달하는 값 | 빠뜨리면 |
-| --- | --- | --- |
-| `sampler` | `SentrySampler` | 샘플링 결정이 Sentry의 `tracesSampleRate`와 달라집니다. 전달하면 `OTEL_TRACES_SAMPLER`는 적용되지 않습니다 |
-| `spanProcessors` | `SentrySpanProcessor` | Sentry에 트랜잭션이 전달되지 않습니다 |
-| `propagator` | `SentryPropagator` | 나가는 요청에 `sentry-trace`와 `baggage` 헤더가 실리지 않습니다 |
-| `contextManager` | `SentryContextManager` | 요청별 scope가 분리되지 않아, 한 요청에서 설정한 태그와 사용자 정보가 다른 요청의 이벤트에 섞입니다 |
+- 샘플링은 각자 결정합니다. OTLP 백엔드로 가는 트레이스는 `OTEL_TRACES_SAMPLER`를 따르고, Sentry는 `tracesSampleRate`를 따릅니다.
+- Sentry 이슈와 OTLP 백엔드의 트레이스는 trace ID가 서로 다릅니다. 같은 요청은 시각과 경로로 찾아야 합니다.
+- `Sentry.init`에 `enableOpenTelemetrySetup: true`를 전달하지 마세요. Sentry가 `TracerProvider`와 context manager를 다시 등록하려다 `Attempted duplicate registration of API` 오류를 남기고, 요청별 scope가 분리되지 않아 한 요청의 사용자 정보가 다른 요청의 이벤트에 섞입니다.
+- Sentry 11.21.0과 NestJS 11에서 확인했습니다.
 
-- `spanProcessors`에 전달한 processor는 쿼리 값을 가리는 processor 다음에 실행되므로, Sentry로 전달되는 스팬에도 [가려진 쿼리 문자열](#http-스팬의-쿼리-문자열)이 실립니다.
-- Sentry 10에서 `httpIntegration({ spans: false })`를 빠뜨리면 요청 하나에 서버 스팬과 트랜잭션이 두 개씩 생깁니다.
-- `@sentry/opentelemetry`는 Sentry SDK와 같은 버전으로 설치하세요. 버전이 다르면 Sentry가 구성 요소를 인식하지 못합니다.
-- Sentry 9.47.2와 10.78.0에서 확인했습니다. OpenTelemetry SDK 1.x만 지원하는 Sentry 버전(9.14 이하)은 타입이 맞지 않아 `spanProcessors`에 전달할 수 없습니다.
-- Sentry 10은 `@opentelemetry/api` 1.9.1 이상을 요구합니다. 1.9.0으로 고정해 두었다면 1.9.1로 올리세요.
+Sentry 10 이하는 OpenTelemetry SDK 2.x와 1.10 미만의 `@opentelemetry/api`를 요구하므로, 이 버전(SDK 3.x)과의 조합은 지원하지 않습니다. Sentry 10 이하를 유지해야 한다면 otel-kit 0.4.x를 사용하고, 0.4.0 README의 provider 공유 예제를 따르세요.
 
 ## API 한눈에 보기
 

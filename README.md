@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@cloudjun/otel-kit"><img alt="npm version" src="https://img.shields.io/npm/v/%40cloudjun%2Fotel-kit?logo=npm&color=cb3837"></a>
   <a href="https://github.com/sistinafibel/otel-kit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sistinafibel/otel-kit/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Node.js" src="https://img.shields.io/badge/node-%3E%3D22-3c873a?logo=node.js&logoColor=white">
+  <img alt="Node.js" src="https://img.shields.io/badge/node-%3E%3D22.15-3c873a?logo=node.js&logoColor=white">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
 
@@ -70,7 +70,8 @@ Wiring up the OpenTelemetry SDK by hand is a lot of work. You install a dozen pa
 
 | | |
 | --- | --- |
-| Node.js | 22 or newer |
+| Node.js | 22.15 or newer |
+| `@opentelemetry/api` | 1.10 or newer (required by OpenTelemetry SDK 3.x) |
 | Backend | Anything that accepts OTLP/HTTP protobuf (SigNoz, OTel Collector, Grafana...) |
 | Optional | `winston` 3.x for the log transport; `@nestjs/common` 10 to 12 and `rxjs` 7.x for the NestJS helpers |
 
@@ -190,7 +191,7 @@ initObservability({
   resourceAttributes?: Record<string, string | number | boolean>;
   sampler?: Sampler;                    // takes precedence over OTEL_TRACES_SAMPLER
   extraInstrumentations?: Instrumentation[]; // e.g. @opentelemetry/instrumentation-pg
-  spanProcessors?: SpanProcessor[];     // extra processors on the same provider; see "Using it with Sentry"
+  spanProcessors?: SpanProcessor[];     // extra processors on the same provider; they run after the query redaction processor
   propagator?: TextMapPropagator;       // defaults to W3C Trace Context + Baggage
   contextManager?: ContextManager;      // defaults to the AsyncLocalStorage implementation
   httpQueryRedaction?: { outgoing?, incoming?, extraSensitiveKeys?, allowedKeys? }; // see "Query strings in HTTP spans"
@@ -347,54 +348,24 @@ export class AppModule {}
 
 ### Using it with Sentry
 
-The Sentry SDK collects traces through OpenTelemetry too. Initialize both with no extra setup and only the one that registers the global `TracerProvider` first works; the other logs `Attempted duplicate registration of API`. Pass `skipOpenTelemetrySetup: true` to `Sentry.init` and register Sentry's components on otel-kit's provider, and the same spans reach both Sentry and your OTLP backend.
+With Sentry 11 or newer, no extra setup is needed. Sentry 11 does not register an OpenTelemetry `TracerProvider` by default, so the two SDKs run independently when you initialize each one.
 
 ```ts
 // instrument.ts: load this before any other module
+import { initObservability } from '@cloudjun/otel-kit';
 import * as Sentry from '@sentry/nestjs'; // or @sentry/node
-import { SentryPropagator, SentrySampler, SentrySpanProcessor } from '@sentry/opentelemetry';
-import { initObservability, isOtelExportEnabled } from '@cloudjun/otel-kit';
 
-// Where traces are not exported over OTLP, Sentry keeps its own setup
-const shareProvider = isOtelExportEnabled('traces');
+export const observability = initObservability({ defaultServiceName: 'my-api' });
 
-const client = Sentry.init({
-  dsn: process.env.SENTRY_DSN,
-  tracesSampleRate: 0.1,
-  skipOpenTelemetrySetup: shareProvider,
-  // otel-kit's HttpInstrumentation creates the HTTP spans, so turn Sentry's off
-  integrations: shareProvider ? [Sentry.httpIntegration({ spans: false })] : [],
-});
-
-initObservability({
-  defaultServiceName: 'my-api',
-  ...(client && shareProvider
-    ? {
-        sampler: new SentrySampler(client),
-        spanProcessors: [new SentrySpanProcessor()],
-        propagator: new SentryPropagator(),
-        contextManager: new Sentry.SentryContextManager(),
-      }
-    : {}),
-});
-
-if (shareProvider) {
-  Sentry.validateOpenTelemetrySetup(); // with `debug: true`, logs any component that is missing
-}
+Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 0.1 });
 ```
 
-| Option | Value | Without it |
-| --- | --- | --- |
-| `sampler` | `SentrySampler` | Sampling decisions drift from Sentry's `tracesSampleRate`. When set, `OTEL_TRACES_SAMPLER` is not applied |
-| `spanProcessors` | `SentrySpanProcessor` | No transactions reach Sentry |
-| `propagator` | `SentryPropagator` | Outgoing requests carry no `sentry-trace` or `baggage` headers |
-| `contextManager` | `SentryContextManager` | Scopes are not isolated per request, so tags and user data set in one request leak into events from another |
+- Each SDK samples on its own. Traces sent to your OTLP backend follow `OTEL_TRACES_SAMPLER`; Sentry follows `tracesSampleRate`.
+- A Sentry issue and the trace in your OTLP backend have different trace IDs. Match the same request by time and path.
+- Do not pass `enableOpenTelemetrySetup: true` to `Sentry.init`. Sentry then tries to register its own `TracerProvider` and context manager, logs `Attempted duplicate registration of API`, and scopes are no longer isolated per request, so user data set in one request leaks into events from another.
+- Verified with Sentry 11.21.0 and NestJS 11.
 
-- Processors passed in `spanProcessors` run after the query redaction processor, so spans sent to Sentry carry [redacted query strings](#query-strings-in-http-spans) as well.
-- On Sentry 10, leaving out `httpIntegration({ spans: false })` produces two server spans and two transactions per request.
-- Install `@sentry/opentelemetry` at the same version as the Sentry SDK. With different versions, Sentry does not recognize the components.
-- Verified with Sentry 9.47.2 and 10.78.0. Sentry versions that only support OpenTelemetry SDK 1.x (9.14 and below) have incompatible types and cannot be passed to `spanProcessors`.
-- Sentry 10 requires `@opentelemetry/api` 1.9.1 or later. If you pinned 1.9.0, bump it to 1.9.1.
+Sentry 10 and older require OpenTelemetry SDK 2.x and an `@opentelemetry/api` below 1.10, so combining them with this version (SDK 3.x) is not supported. If you need to stay on Sentry 10 or older, use otel-kit 0.4.x and follow the provider-sharing example in the 0.4.0 README.
 
 ## API overview
 

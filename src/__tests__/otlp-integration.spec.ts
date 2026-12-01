@@ -1,5 +1,4 @@
-import { context, metrics, propagation, trace } from '@opentelemetry/api';
-import { logs, SeverityNumber } from '@opentelemetry/api-logs';
+import { context, logs, metrics, propagation, SeverityNumber, trace } from '@opentelemetry/api';
 import { AddressInfo } from 'node:net';
 import { createServer, Server } from 'node:http';
 import { initObservability } from '../init-observability';

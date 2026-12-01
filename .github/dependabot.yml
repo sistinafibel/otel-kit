@@ -22,35 +22,6 @@ updates:
       # NestJS 12 는 ESM 전용이라 Node.js 22 의 Jest 가 불러오지 못한다 ("Must use import to load ES Module")
       - dependency-name: "@nestjs/common"
         versions: [">=12"]
-      # OpenTelemetry SDK 3.x 는 @opentelemetry/api 1.10 이상을 요구하고 2.x 는 1.10 미만을 요구한다.
-      # Sentry 10 도 api 1.10 미만을 요구하므로, SDK 3.x 로 옮기기로 결정할 때 아래 규칙을 한꺼번에 지운다
-      - dependency-name: "@opentelemetry/api"
-        versions: [">=1.10.0"]
-      - dependency-name: "@opentelemetry/resources"
-        versions: [">=3"]
-      - dependency-name: "@opentelemetry/sdk-metrics"
-        versions: [">=3"]
-      - dependency-name: "@opentelemetry/sdk-trace-base"
-        versions: [">=3"]
-      - dependency-name: "@opentelemetry/sdk-trace-node"
-        versions: [">=3"]
-      - dependency-name: "@opentelemetry/api-logs"
-        versions: [">=0.300.0"]
-      - dependency-name: "@opentelemetry/sdk-logs"
-        versions: [">=0.300.0"]
-      - dependency-name: "@opentelemetry/exporter-logs-otlp-http"
-        versions: [">=0.300.0"]
-      - dependency-name: "@opentelemetry/exporter-metrics-otlp-http"
-        versions: [">=0.300.0"]
-      - dependency-name: "@opentelemetry/exporter-trace-otlp-http"
-        versions: [">=0.300.0"]
-      - dependency-name: "@opentelemetry/instrumentation"
-        versions: [">=0.300.0"]
-      - dependency-name: "@opentelemetry/instrumentation-http"
-        versions: [">=0.300.0"]
-      # 0.35.0 부터 @opentelemetry/api 1.10 이상을 요구한다
-      - dependency-name: "@opentelemetry/winston-transport"
-        versions: [">=0.35.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

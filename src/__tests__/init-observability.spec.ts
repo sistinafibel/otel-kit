@@ -165,14 +165,12 @@ describe('initObservability — 설정 오류 시 전역 상태 보호', () => {
 
     let mod!: InitModule;
     let api!: typeof import('@opentelemetry/api');
-    let apiLogs!: typeof import('@opentelemetry/api-logs');
     jest.isolateModules(() => {
       api = require('@opentelemetry/api');
-      apiLogs = require('@opentelemetry/api-logs');
       mod = require('../init-observability');
     });
     const meterSpy = jest.spyOn(api.metrics, 'setGlobalMeterProvider');
-    const loggerSpy = jest.spyOn(apiLogs.logs, 'setGlobalLoggerProvider');
+    const loggerSpy = jest.spyOn(api.logs, 'setGlobalLoggerProvider');
 
     // 세 signal 이 모두 켜진 상태에서 traces 설정만 잘못된 경우
     expect(() => mod.initObservability()).toThrow(/OTEL_TRACES_SAMPLER_ARG/);
@@ -289,7 +287,7 @@ describe('initObservability — 다른 SDK 와 TracerProvider 공유', () => {
     const { mod, api } = loadWithApi();
     const { processor, seenAtStart } = createFakes(api);
     const handle = mod.initObservability({
-      spanProcessors: [processor as unknown as import('@opentelemetry/sdk-trace-base').SpanProcessor],
+      spanProcessors: [processor as unknown as import('@opentelemetry/sdk-trace').SpanProcessor],
     });
 
     api.trace
@@ -355,7 +353,7 @@ describe('initObservability — 다른 SDK 와 TracerProvider 공유', () => {
     const { processor, propagator, contextManager } = createFakes(api);
     const handle = mod.initObservability({
       enableTraces: false,
-      spanProcessors: [processor as unknown as import('@opentelemetry/sdk-trace-base').SpanProcessor],
+      spanProcessors: [processor as unknown as import('@opentelemetry/sdk-trace').SpanProcessor],
       propagator,
       contextManager: contextManager as unknown as import('@opentelemetry/api').ContextManager,
     });

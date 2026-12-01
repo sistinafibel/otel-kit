@@ -12,7 +12,7 @@
 
 ## 개발 환경
 
-요구 사항: Node.js 22+, npm 11+ (`.nvmrc` 포함).
+요구 사항: Node.js 22.15+, npm 11+ (`.nvmrc` 포함).
 
 ```bash
 git clone https://github.com/sistinafibel/otel-kit.git

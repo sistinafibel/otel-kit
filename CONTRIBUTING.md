@@ -12,7 +12,7 @@ Thanks for taking the time to contribute! This guide covers everything you need 
 
 ## Development setup
 
-Requirements: Node.js 22+ and npm 11+ (an `.nvmrc` is included).
+Requirements: Node.js 22.15+ and npm 11+ (an `.nvmrc` is included).
 
 ```bash
 git clone https://github.com/sistinafibel/otel-kit.git

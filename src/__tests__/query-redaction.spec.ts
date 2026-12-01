@@ -1,6 +1,6 @@
 import { SpanKind } from '@opentelemetry/api';
-import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { registerProvider } from './support/register-provider';
 import {
   createQueryRedactionSpanProcessor,
   redactQueryString,
@@ -126,8 +126,8 @@ describe('실제 SDK tracer 에 processor 를 걸었을 때', () => {
   // jest 는 모듈을 자체 레지스트리로 불러와 HttpInstrumentation 의 require 훅이 걸리지 않는다.
   // 실제 HTTP 요청으로 하는 검증은 패키지 스모크 테스트(scripts/smoke-package.check.js)가 일반 Node 에서 한다.
   const exporter = new InMemorySpanExporter();
-  const provider = new NodeTracerProvider({
-    spanProcessors: [createQueryRedactionSpanProcessor() as never, new SimpleSpanProcessor(exporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [createQueryRedactionSpanProcessor() as never, new SimpleSpanProcessor({ exporter })],
   });
   const tracer = provider.getTracer('query-redaction-test');
 

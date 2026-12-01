@@ -5,6 +5,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **OpenTelemetry SDK를 3.x로 올렸습니다.** 안정 패키지는 3.1.1, 실험 패키지는 0.301.2입니다. 지원이 중단된 `@opentelemetry/sdk-trace-node`와 `@opentelemetry/sdk-trace-base`는 `@opentelemetry/sdk-trace`로 바꿨고, 로그 API는 `@opentelemetry/api`의 것을 씁니다 (`@opentelemetry/api-logs` 의존성 제거).
+- **필요한 `@opentelemetry/api` 버전이 1.10 이상으로, Node.js 버전이 22.15 이상으로 올라갔습니다.** 올릴 때 `npm install @opentelemetry/api@^1.10.0`을 함께 실행하세요.
+- **Sentry 10 이하와의 조합은 지원하지 않습니다.** Sentry 10 이하는 SDK 2.x와 1.10 미만의 api를 요구합니다. Sentry 10 이하를 유지해야 한다면 0.4.x에 머무르세요. Sentry 11 이상은 별도 설정 없이 함께 동작하며, 사용 방법은 README의 "Sentry와 함께 쓰기"에 있습니다.
+- `initObservability`의 공개 옵션과 반환 값은 바뀌지 않습니다. `sampler`·`spanProcessors` 옵션에 SDK 2.x의 구현을 직접 만들어 전달하던 코드는 `@opentelemetry/sdk-trace` 3.x의 것으로 바꿔야 합니다.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

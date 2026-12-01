@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- OpenTelemetry SDK를 2.x 계열의 최신 패치 버전으로 올렸습니다. 안정 패키지는 2.12.1, 실험 패키지는 0.223.2, `@opentelemetry/semantic-conventions`는 1.45.0, `@opentelemetry/winston-transport`는 0.34.0입니다. 필요한 `@opentelemetry/api` 버전(1.9.x)과 공개 API는 바뀌지 않습니다.
+
 ## [0.3.1] - 2026-11-23
 
 ### Fixed

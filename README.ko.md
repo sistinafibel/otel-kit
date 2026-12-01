@@ -53,6 +53,7 @@ OpenTelemetry SDK를 직접 연결하려면 준비할 작업이 많습니다. �
 
 - OpenTelemetry SDK를 초기화하고, 프로세스가 종료될 때 아직 전송하지 못한 데이터를 내보냅니다
 - HTTP 서버 요청과 클라이언트 요청을 자동으로 계측합니다
+- Express(NestJS의 Express 어댑터 포함)를 사용하면 서버 스팬의 이름과 `http.route`에 라우트(`GET /users/:id`)를 채웁니다
 - 오류를 로그 필드와 스팬 양쪽에 동일한 형태로 기록합니다
 - Winston 로그를 OTLP로 전송합니다
 - 요청마다 구조화된 로그를 한 줄씩 남기고, 민감한 값은 마스킹합니다
@@ -137,7 +138,7 @@ process.on('SIGTERM', async () => {
 });
 ```
 
-여기까지 진행하면 기본 설정이 끝납니다. 이제 HTTP 서버 요청과 클라이언트 요청이 트레이스로 남습니다. 로그와 메트릭과 오류 헬퍼 함수는 아래에서 이어서 설명하며, 동작 결과를 바로 확인하고 싶다면 로컬 컬렉터가 포함된 [실행 가능한 예제](examples/basic)부터 살펴보세요.
+여기까지 진행하면 기본 설정이 끝납니다. 이제 HTTP 서버 요청과 클라이언트 요청이 트레이스로 남고, Express를 사용한다면 서버 스팬에 라우트가 실립니다. 로그와 메트릭과 오류 헬퍼 함수는 아래에서 이어서 설명하며, 동작 결과를 바로 확인하고 싶다면 로컬 컬렉터가 포함된 [실행 가능한 예제](examples/basic)부터 살펴보세요.
 
 ## 설정
 
@@ -190,7 +191,7 @@ initObservability({
   defaultServiceName?: string;          // OTEL_SERVICE_NAME이 없을 때 쓸 이름
   resourceAttributes?: Record<string, string | number | boolean>;
   sampler?: Sampler;                    // OTEL_TRACES_SAMPLER보다 우선합니다
-  extraInstrumentations?: Instrumentation[]; // 예: @opentelemetry/instrumentation-pg
+  extraInstrumentations?: Instrumentation[]; // 예: @opentelemetry/instrumentation-pg. HTTP와 Express 라우트 계측은 기본으로 등록됩니다
   spanProcessors?: SpanProcessor[];     // 같은 provider에 추가로 등록할 processor. 쿼리 값을 가리는 processor 다음에 실행됩니다
   propagator?: TextMapPropagator;       // 생략하면 W3C Trace Context와 Baggage를 사용합니다
   contextManager?: ContextManager;      // 생략하면 AsyncLocalStorage 기반 구현을 사용합니다

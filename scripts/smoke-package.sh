@@ -6,7 +6,8 @@
 #   1. npm pack 으로 tarball 생성 (prepack → build)
 #   2. tarball 에 테스트·소스·커버리지가 섞여 들어가지 않았는지, 필수 진입점 파일이 있는지 확인
 #   3. 임시 프로젝트에 tarball 과 peer 인 @opentelemetry/api 를 설치 (버전은 devDependencies 와 동일하게 고정)
-#   4. `.`, `./nest`, `./register`, `./package.json` 진입점을 실제로 resolve/require 해 본다
+#   4. `.`, `./nest`, `./register`, `./package.json` 진입점을 실제로 resolve/require 해 보고,
+#      실제 HTTP 요청으로 query 값 가리기와 Express 라우트 이름을 확인한다
 #   5. 세 진입점의 타입이 `moduleResolution` node10 · node16 양쪽에서 해석되는지 tsc 로 확인한다
 #
 # 사용법: bash scripts/smoke-package.sh   (로컬·CI 동일)
@@ -58,7 +59,8 @@ app="$workdir/app"
 mkdir -p "$app"
 cd "$app"
 npm init -y >/dev/null
-npm install --no-audit --no-fund --loglevel=error "$tarball" "@opentelemetry/api@${api_version}"
+# express 는 라우트 이름 검사(check.js 의 checkExpressRoute)에만 쓴다. 버전을 고정해 레지스트리 변동에 영향받지 않게 한다
+npm install --no-audit --no-fund --loglevel=error "$tarball" "@opentelemetry/api@${api_version}" "express@5.3.0"
 
 # --- 4. 진입점 검증 (스크립트는 설치된 패키지를 resolve 할 수 있도록 임시 프로젝트 안으로 복사한다)
 cp "$root/scripts/smoke-package.check.js" "$app/check.js"

@@ -53,6 +53,7 @@ Wiring up the OpenTelemetry SDK by hand is a lot of work. You install a dozen pa
 
 - Initialize the OpenTelemetry SDK and flush what's pending on shutdown
 - Instrument HTTP server and client requests automatically
+- With Express (including the NestJS Express adapter), put the route (`GET /users/:id`) on the server span's name and `http.route`
 - Record errors in the same shape on both log fields and spans
 - Ship Winston logs over OTLP
 - Write one structured log line per request, with sensitive values masked
@@ -137,7 +138,7 @@ process.on('SIGTERM', async () => {
 });
 ```
 
-That is it. HTTP server and client requests are now traced. Logs, metrics and the error helpers are covered below — or jump straight to the [runnable example](examples/basic), which includes a local collector.
+That is it. HTTP server and client requests are now traced, and with Express the server spans carry the route. Logs, metrics and the error helpers are covered below — or jump straight to the [runnable example](examples/basic), which includes a local collector.
 
 ## Configuration
 
@@ -190,7 +191,7 @@ initObservability({
   defaultServiceName?: string;          // used when OTEL_SERVICE_NAME is unset
   resourceAttributes?: Record<string, string | number | boolean>;
   sampler?: Sampler;                    // takes precedence over OTEL_TRACES_SAMPLER
-  extraInstrumentations?: Instrumentation[]; // e.g. @opentelemetry/instrumentation-pg
+  extraInstrumentations?: Instrumentation[]; // e.g. @opentelemetry/instrumentation-pg. HTTP and Express route instrumentation are registered by default
   spanProcessors?: SpanProcessor[];     // extra processors on the same provider; they run after the query redaction processor
   propagator?: TextMapPropagator;       // defaults to W3C Trace Context + Baggage
   contextManager?: ContextManager;      // defaults to the AsyncLocalStorage implementation

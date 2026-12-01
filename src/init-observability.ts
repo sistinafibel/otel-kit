@@ -31,6 +31,7 @@ import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { Instrumentation, registerInstrumentations } from '@opentelemetry/instrumentation';
+import { ExpressInstrumentation, ExpressLayerType } from '@opentelemetry/instrumentation-express';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import {
   createQueryRedactionSpanProcessor,
@@ -91,7 +92,7 @@ export type ResourceAttributeValue = string | number | boolean;
  * @property defaultServiceName OTEL_SERVICE_NAME 미지정 시 사용할 이름. 둘 다 없으면 OTel 기본 `unknown_service` 이름을 쓴다
  * @property sampler 명시적 sampler. OTEL_TRACES_SAMPLER 보다 우선한다
  * @property prodSampleRate @deprecated OTEL_TRACES_SAMPLER_ARG 또는 `sampler` 를 쓴다. 설정된 경우에만 비율 sampler 를 적용한다
- * @property extraInstrumentations HttpInstrumentation 외에 추가로 등록할 계측
+ * @property extraInstrumentations 기본 계측(HTTP, Express 라우트) 외에 추가로 등록할 계측
  * @property spanProcessors 추가로 등록할 span processor. query 값을 가리는 processor 다음, OTLP exporter 앞에 놓인다
  * @property propagator 전역으로 등록할 propagator. 생략하면 W3C Trace Context 와 Baggage 를 쓴다
  * @property contextManager 전역으로 등록할 context manager. 생략하면 AsyncLocalStorage 기반 구현을 쓴다
@@ -437,6 +438,20 @@ function createDefaultPropagator(): TextMapPropagator {
 }
 
 /**
+ * HTTP 서버 span 의 이름과 `http.route` 에 라우트(`GET /users/:id`)를 채우는 Express 계측.
+ * 미들웨어 · 라우터 · 핸들러마다 span 을 만들지는 않는다. Express 를 쓰지 않는 앱에서는 아무 일도 하지 않는다.
+ */
+function createRouteInstrumentation(): Instrumentation {
+  return new ExpressInstrumentation({
+    ignoreLayersType: [
+      ExpressLayerType.MIDDLEWARE,
+      ExpressLayerType.ROUTER,
+      ExpressLayerType.REQUEST_HANDLER,
+    ],
+  });
+}
+
+/**
  * 검증이 끝난 설정으로 provider 를 만들고 전역에 등록한다.
  * 메트릭 provider 를 먼저 만들어 로그 · 트레이스 SDK 의 자체 메트릭에도 연결한다.
  *
@@ -497,7 +512,11 @@ function registerProviders(
     propagation.setGlobalPropagator(options.propagator ?? createDefaultPropagator());
     trace.setGlobalTracerProvider(tracerProvider);
     disableInstrumentations = registerInstrumentations({
-      instrumentations: [new HttpInstrumentation(), ...(options.extraInstrumentations ?? [])],
+      instrumentations: [
+        new HttpInstrumentation(),
+        createRouteInstrumentation(),
+        ...(options.extraInstrumentations ?? []),
+      ],
     });
     providers.push(tracerProvider);
   }

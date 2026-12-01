@@ -83,7 +83,7 @@ function runNode(execPath, args, options) {
  * 실제 HTTP 요청으로 query 값이 가려지는지 확인한다.
  *
  * 가짜 OTLP 수집 서버를 띄우고 `initObservability` 를 기본 옵션으로 켠 뒤, 비밀 값이 든 query 로 요청을 보낸다.
- * 내보낸 트레이스(protobuf 본문) 어디에도 그 비밀 값이 글자 그대로 들어 있으면 안 된다.
+ * 내보낸 트레이스(OTLP/HTTP JSON 본문) 어디에도 그 비밀 값이 글자 그대로 들어 있으면 안 된다.
  * 단위 테스트(jest)에서는 HttpInstrumentation 의 require 훅이 걸리지 않아, 이 검사는 일반 Node 에서만 할 수 있다.
  */
 async function checkQueryRedaction() {
@@ -154,14 +154,91 @@ async function checkQueryRedaction() {
   assert.ok(exported.includes('client_secret=REDACTED'), 'client_secret 이 REDACTED 로 바뀌지 않았습니다');
 }
 
+/**
+ * 실제 Express 앱으로 서버 span 에 라우트가 실리는지 확인한다.
+ *
+ * 기본 옵션의 `initObservability` 만 켠 Express 앱에 `/users/42` 를 요청하고, 내보낸 트레이스(OTLP/HTTP JSON)에서
+ * 서버 span 의 이름이 `GET /users/:id` 이고 `http.route` 가 `/users/:id` 인지 본다.
+ * 미들웨어 · 핸들러마다 span 을 만들지 않으므로 이 프로세스가 내보내는 span 은 서버 span 과 클라이언트 span 둘뿐이어야 한다.
+ */
+async function checkExpressRoute() {
+  const bodies = [];
+  const plainHttp = require('node:http');
+  const collector = plainHttp.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', () => {
+      if (req.url === '/v1/traces') bodies.push(Buffer.concat(chunks).toString('utf8'));
+      res.end();
+    });
+  });
+  await new Promise(resolve => collector.listen(0, '127.0.0.1', resolve));
+
+  const child = await runNode(
+    process.execPath,
+    [
+      '-e',
+      `
+      const { initObservability } = require('@cloudjun/otel-kit');
+      const handle = initObservability({ defaultServiceName: 'smoke-express' });
+      const http = require('node:http');
+      const express = require('express');
+      const app = express();
+      app.use((req, res, next) => next());
+      app.get('/users/:id', (req, res) => res.send('ok'));
+      const target = app.listen(0, '127.0.0.1', () => {
+        http.get('http://127.0.0.1:' + target.address().port + '/users/42', res => {
+          res.resume();
+          res.on('end', async () => {
+            target.close();
+            await handle.shutdown();
+            console.log(handle.enabled ? 'enabled' : 'disabled');
+          });
+        });
+      });
+      `,
+    ],
+    {
+      cwd: __dirname,
+      encoding: 'utf8',
+      timeout: 30000,
+      env: {
+        ...process.env,
+        OTEL_SDK_DISABLED: 'false',
+        OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${collector.address().port}`,
+        OTEL_LOGS_EXPORTER: 'none',
+        OTEL_METRICS_EXPORTER: 'none',
+      },
+    },
+  );
+  collector.closeAllConnections();
+  await new Promise(resolve => collector.close(resolve));
+
+  assert.equal(child.status, 0, `Express 라우트 검사용 프로세스가 실패했습니다: ${child.stderr}`);
+  assert.match(child.stdout, /enabled/, '검사용 프로세스에서 트레이스가 켜지지 않았습니다');
+  const spans = bodies
+    .map(body => JSON.parse(body))
+    .flatMap(payload => payload.resourceSpans ?? [])
+    .flatMap(resourceSpan => resourceSpan.scopeSpans ?? [])
+    .flatMap(scopeSpan => scopeSpan.spans ?? []);
+  const SPAN_KIND_SERVER = 2;
+  const server = spans.filter(span => span.kind === SPAN_KIND_SERVER);
+  assert.equal(server.length, 1, `서버 span 이 하나여야 합니다 (발견: ${server.length})`);
+  assert.equal(server[0].name, 'GET /users/:id', '서버 span 이름에 라우트가 실리지 않았습니다');
+  const route = (server[0].attributes ?? []).find(attribute => attribute.key === 'http.route');
+  assert.equal(route?.value?.stringValue, '/users/:id', '서버 span 에 http.route 가 없습니다');
+  assert.equal(spans.length, 2, `미들웨어 · 핸들러 span 이 생겼습니다: ${spans.map(span => span.name).join(', ')}`);
+}
+
 async function main() {
   const exportCount = checkMainEntry();
   checkNestEntry();
   checkRegisterEntry();
   checkPackageJsonEntry();
   await checkQueryRedaction();
+  await checkExpressRoute();
   console.log(
-    `smoke ok: '.' (${exportCount} exports), './nest', './register', './package.json' 진입점 확인 완료, 실제 요청의 query 값 가리기 확인 완료`,
+    `smoke ok: '.' (${exportCount} exports), './nest', './register', './package.json' 진입점 확인 완료, 실제 요청의 query 값 가리기와 Express 라우트 이름 확인 완료`,
   );
 }
 
